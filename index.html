@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧮</text></svg>">
 <title>見込点計算ツール（2026年3月改訂版）</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:'Helvetica Neue',Arial,'Hiragino Kaku Gothic ProN','Hiragino Sans',Meiryo,sans-serif;background:#f5f5f5;color:#222;font-size:14px;line-height:1.6}
@@ -678,53 +678,155 @@ function downloadFromModal(){
 }
 document.getElementById('modal').addEventListener('click',e=>{if(e.target===document.getElementById('modal'))closeModal();});
 
-// ===== Excel出力 =====
-function buildExcelWb(mode,student,sRes,cRes,fRes){
-  const today=new Date();
-  const dateStr=`${today.getFullYear()}年${today.getMonth()+1}月${today.getDate()}日`;
-  const studentStr=[student.year?student.year+'年':'',student.cls?student.cls+'組':'',student.num?student.num+'番':'',student.name||''].join(' ').trim()||'（未入力）';
-  const modeLabel=mode==='standard'?'標準ケース':mode==='consecutive'?'連続欠席':'年度初回欠席（遡及算出）';
-  const wb=XLSX.utils.book_new();const wsData=[];
-  wsData.push(['見込点算出記録','','','','','','','']);wsData.push([]);
-  wsData.push(['算出日',dateStr,'','','種別',modeLabel,'','']);
-  wsData.push(['氏名',student.name||'—','','','年　組　番',studentStr,'','']);
-  wsData.push([]);wsData.push(['■ 計算詳細','','','','','','','']);wsData.push([]);
-  const HC=['','受験済み得点','受験済み配点','得点率（切捨）','欠席試験配点','係数','計算式','見込点'];
-  const HCum=['','累計得点','累計配点','得点率（切捨）','欠席試験配点','係数','計算式','見込点'];
-  const HF=['','次試験得点','次試験配点','得点率（切捨）','欠席試験配点','係数','計算式','見込点'];
-  function addRow(label,s,m,pct,absMax,k,res,hdr){wsData.push(hdr);wsData.push([label,s,m,pct+'%',absMax,String(k),`${absMax}×${pct}%×${k}`,res]);wsData.push([]);}
-  if(mode==='standard'){const d=sRes;addRow('第1観点',d.s1,d.m1,d.p1,d.am1,d.k,d.r1,HC);addRow('第2観点',d.s2,d.m2,d.p2,d.am2,d.k,d.r2,HC);}
-  else if(mode==='consecutive'){cRes.forEach(r=>{wsData.push([`● ${r.examName}（欠席）`,'','','','','','','']);addRow('第1観点',r.cs1,r.cm1,r.p1,r.am1,r.k,r.r1,HCum);addRow('第2観点',r.cs2,r.cm2,r.p2,r.am2,r.k,r.r2,HCum);});}
-  else{const d=fRes;addRow('第1観点',d.s1,d.m1,d.p1,d.am1,d.k,d.r1,HF);addRow('第2観点',d.s2,d.m2,d.p2,d.am2,d.k,d.r2,HF);}
-  const ws=XLSX.utils.aoa_to_sheet(wsData);
-  ws['!cols']=[{wch:12},{wch:10},{wch:10},{wch:12},{wch:10},{wch:6},{wch:18},{wch:8}];
-  ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:7}},{s:{r:5,c:0},e:{r:5,c:7}}];
-  ws['!pageSetup']={paperSize:9,orientation:'portrait',fitToWidth:1,fitToHeight:0};
-  XLSX.utils.book_append_sheet(wb,ws,'見込点算出');return wb;
+// ===== Excel出力（ExcelJS：色・罫線・中央揃え対応） =====
+const XL_FONT = 'ＭＳ Ｐゴシック';
+const XL_THIN = { style: 'thin', color: { argb: 'FF000000' } };
+const XL_FILL_TYPE = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFDEADA' } }; // 薄いオレンジ（種別）
+const XL_FILL_YELLOW = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } }; // 黄色（見込点）
+
+function xlStyle(cell, opt = {}) {
+  cell.font = { name: XL_FONT, size: 12, bold: !!opt.bold };
+  cell.alignment = { horizontal: 'center', vertical: 'middle', shrinkToFit: !!opt.shrink };
+  if (opt.fill) cell.fill = opt.fill;
+  if (opt.border !== false) {
+    const b = opt.border || {};
+    cell.border = {
+      top:    b.top    === false ? undefined : XL_THIN,
+      bottom: b.bottom === false ? undefined : XL_THIN,
+      left:   b.left   === false ? undefined : XL_THIN,
+      right:  b.right  === false ? undefined : XL_THIN
+    };
+  }
 }
-function downloadExcel(mode){
+function xlSet(ws, addr, value, opt) {
+  const c = ws.getCell(addr);
+  c.value = value;
+  xlStyle(c, opt);
+  return c;
+}
+
+function xlAbsLabel(k) {
+  return Number(k) === 0.85 ? 'やむを得ない事情あり（係数0.85）' : '通常欠席（係数0.7）';
+}
+
+async function buildExcelBlob(mode, student, sRes, cRes, fRes, dateObj) {
+  const d = dateObj || new Date();
+  const dateStr = `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+  const classStr = [student.year ? student.year + '年' : '', student.cls ? student.cls + '組' : '', student.num ? student.num + '番' : ''].filter(Boolean).join(' ') || '—';
+  const modeName = mode === 'standard' ? '標準ケース' : mode === 'consecutive' ? '連続欠席' : '年度初回欠席（遡及算出）';
+
+  // 欠席の種類（係数から判定）
+  let typeText = modeName;
+  if (mode === 'standard') typeText = `標準ケース／${Number(sRes.k) === 0.85 ? 'やむを得ない事情' : '通常欠席'}`;
+  else if (mode === 'firstAbsent') typeText = `年度初回欠席／${Number(fRes.k) === 0.85 ? 'やむを得ない事情' : '通常欠席'}`;
+
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('見込点算出', {
+    pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+                 margins: { left: 0.5, right: 0.5, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 },
+                 horizontalCentered: true }
+  });
+  // 列幅（添付見本に準拠）
+  [10, 16, 15, 17, 16, 30, 17, 9].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+
+  // タイトル
+  ws.mergeCells('A1:H1');
+  xlSet(ws, 'A1', '見込点算出記録', { border: false, bold: true });
+  ws.getRow(1).height = 26;
+
+  // 算出日・種別 / 氏名・年組番
+  xlSet(ws, 'A3', '算出日'); xlSet(ws, 'B3', dateStr, { shrink: true });
+  xlSet(ws, 'E3', '種別');   xlSet(ws, 'F3', typeText, { fill: XL_FILL_TYPE, bold: true, shrink: true });
+  xlSet(ws, 'A4', '氏名');   xlSet(ws, 'B4', student.name || '—', { shrink: true });
+  xlSet(ws, 'E4', '年　組　番'); xlSet(ws, 'F4', classStr, { shrink: true });
+  [3, 4].forEach(r => ws.getRow(r).height = 22);
+
+  // 計算詳細
+  ws.mergeCells('A6:H6');
+  xlSet(ws, 'A6', '■ 計算詳細', { border: false, bold: true });
+
+  let row = 8;
+  const hdrNormal = ['', '受験済み得点', '受験済み配点', '得点率（切捨）', '欠席試験配点', '係数', '計算式', '見込点'];
+  const hdrCum    = ['', '累計得点', '累計配点', '得点率（切捨）', '欠席試験配点', '係数', '計算式', '見込点'];
+  const hdrNext   = ['', '次試験得点', '次試験配点', '得点率（切捨）', '欠席試験配点', '係数', '計算式', '見込点'];
+
+  function addObs(label, s, m, pct, absMax, k, result, hdr) {
+    // 見出し行
+    hdr.forEach((t, i) => {
+      const addr = String.fromCharCode(65 + i) + row;
+      if (i === 0) xlSet(ws, addr, '', { border: { bottom: false } });
+      else xlSet(ws, addr, t, { fill: i === 7 ? XL_FILL_YELLOW : undefined, bold: true });
+    });
+    ws.getRow(row).height = 22;
+    row++;
+    // データ行
+    xlSet(ws, 'A' + row, label, { border: { top: false }, bold: true });
+    xlSet(ws, 'B' + row, s);
+    xlSet(ws, 'C' + row, m);
+    xlSet(ws, 'D' + row, pct + '%');
+    xlSet(ws, 'E' + row, absMax);
+    xlSet(ws, 'F' + row, Number(k));
+    xlSet(ws, 'G' + row, `${absMax}×${pct}%×${k}`, { shrink: true });
+    xlSet(ws, 'H' + row, result, { fill: XL_FILL_YELLOW, bold: true });
+    ws.getRow(row).height = 24;
+    row += 2;
+  }
+
+  if (mode === 'standard') {
+    addObs('第1観点', sRes.s1, sRes.m1, sRes.p1, sRes.am1, sRes.k, sRes.r1, hdrNormal);
+    addObs('第2観点', sRes.s2, sRes.m2, sRes.p2, sRes.am2, sRes.k, sRes.r2, hdrNormal);
+  } else if (mode === 'firstAbsent') {
+    addObs('第1観点', fRes.s1, fRes.m1, fRes.p1, fRes.am1, fRes.k, fRes.r1, hdrNext);
+    addObs('第2観点', fRes.s2, fRes.m2, fRes.p2, fRes.am2, fRes.k, fRes.r2, hdrNext);
+  } else {
+    cRes.forEach(r => {
+      ws.mergeCells('A' + row + ':H' + row);
+      xlSet(ws, 'A' + row, `● ${r.examName}（欠席）　${xlAbsLabel(r.k)}`, { fill: XL_FILL_TYPE, bold: true });
+      ws.getRow(row).height = 22;
+      row++;
+      addObs('第1観点', r.cs1, r.cm1, r.p1, r.am1, r.k, r.r1, hdrCum);
+      addObs('第2観点', r.cs2, r.cm2, r.p2, r.am2, r.k, r.r2, hdrCum);
+    });
+  }
+
+  const buf = await wb.xlsx.writeBuffer();
+  return new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+
+function xlSaveBlob(blob, fname) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = fname;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function xlDateStamp(d){return `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`;}
+
+async function downloadExcel(mode){
   const statusId=mode==='standard'?'dl_s_status':mode==='consecutive'?'dl_c_status':'dl_f_status';
   const statusEl=document.getElementById(statusId);const student=getStudent();
   try{
-    let wb;
-    if(mode==='standard'){if(!sResult){statusEl.textContent='先に計算を完了してください';return;}wb=buildExcelWb(mode,student,sResult,null,null);}
-    else if(mode==='consecutive'){if(!cResults){statusEl.textContent='先に計算を完了してください';return;}const absent=cResults.filter(r=>r.type==='absent'&&!r.pending&&r.r1!==undefined);if(absent.length===0){statusEl.textContent='欠席回の結果がありません';return;}wb=buildExcelWb(mode,student,null,absent.map(r=>({...r,examName:EXAM_NAMES[r.idx]})),null);}
-    else{if(!fResult){statusEl.textContent='先に計算を完了してください';return;}wb=buildExcelWb(mode,student,null,null,fResult);}
-    const today=new Date();
-    const fname=`見込点算出_${student.name||'未入力'}_${today.getFullYear()}${String(today.getMonth()+1).padStart(2,'0')}${String(today.getDate()).padStart(2,'0')}.xlsx`;
-    XLSX.writeFile(wb,fname);
+    let blob;const now=new Date();
+    if(typeof ExcelJS==='undefined') throw new Error('Excel用ライブラリを読み込めませんでした（インターネット接続を確認してください）');
+    if(mode==='standard'){if(!sResult){statusEl.textContent='先に計算を完了してください';return;}blob=await buildExcelBlob(mode,student,sResult,null,null,now);}
+    else if(mode==='consecutive'){if(!cResults){statusEl.textContent='先に計算を完了してください';return;}const absent=cResults.filter(r=>r.type==='absent'&&!r.pending&&r.r1!==undefined);if(absent.length===0){statusEl.textContent='欠席回の結果がありません';return;}blob=await buildExcelBlob(mode,student,null,absent.map(r=>({...r,examName:EXAM_NAMES[r.idx]})),null,now);}
+    else{if(!fResult){statusEl.textContent='先に計算を完了してください';return;}blob=await buildExcelBlob(mode,student,null,null,fResult,now);}
+    const fname=`見込点算出_${student.name||'未入力'}_${xlDateStamp(now)}.xlsx`;
+    xlSaveBlob(blob,fname);
     statusEl.className='dl-status dl-ok';statusEl.textContent='✓ ダウンロードしました：'+fname;
     setTimeout(()=>{statusEl.textContent='';statusEl.className='dl-status';},5000);
   }catch(e){statusEl.className='dl-status dl-err';statusEl.textContent='エラー: '+e.message;}
 }
-function downloadExcelFromRecord(rec){
-  const s=rec.student;let wb;
-  if(rec.mode==='standard')wb=buildExcelWb(rec.mode,s,rec.result,null,null);
-  else if(rec.mode==='consecutive')wb=buildExcelWb(rec.mode,s,null,rec.result,null);
-  else wb=buildExcelWb(rec.mode,s,null,null,rec.result);
-  const d=new Date(rec.savedAt);
-  const fname=`見込点算出_${s.name||'未入力'}_${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.xlsx`;
-  XLSX.writeFile(wb,fname);
+async function downloadExcelFromRecord(rec){
+  try{
+    if(typeof ExcelJS==='undefined') throw new Error('Excel用ライブラリを読み込めませんでした（インターネット接続を確認してください）');
+    const s=rec.student,d=new Date(rec.savedAt);let blob;
+    if(rec.mode==='standard')blob=await buildExcelBlob(rec.mode,s,rec.result,null,null,d);
+    else if(rec.mode==='consecutive')blob=await buildExcelBlob(rec.mode,s,null,rec.result,null,d);
+    else blob=await buildExcelBlob(rec.mode,s,null,null,rec.result,d);
+    xlSaveBlob(blob,`見込点算出_${s.name||'未入力'}_${xlDateStamp(d)}.xlsx`);
+  }catch(e){alert('Excel出力エラー: '+e.message);}
 }
 
 // ===== 初期化 =====
