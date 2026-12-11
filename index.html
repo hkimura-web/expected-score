@@ -72,6 +72,15 @@ input[type=number]{width:72px;text-align:right}
 .tag-firstAbsent{background:#e8f6e8;color:#155724}
 .student-card-del{padding:3px 10px;font-size:11px;background:#fff;border:1px solid #ccc;color:#888;border-radius:4px;cursor:pointer;font-family:inherit}
 .student-card-del:hover{border-color:#e74c3c;color:#e74c3c}
+.student-card-edit{padding:3px 10px;font-size:11px;background:#fff;border:1px solid #185FA5;color:#185FA5;border-radius:4px;cursor:pointer;font-family:inherit}
+.student-card-edit:hover{background:#e8f0fb}
+.save-new-btn{background:#fff;color:#27ae60;border:1px solid #27ae60}
+.save-new-btn:hover{background:#eaf7ee}
+.edit-banner{background:#fff8e1;border:1px solid #f0c040;border-radius:10px;padding:10px 14px;margin-bottom:1rem;display:none;justify-content:space-between;align-items:center;gap:10px;font-size:13px;color:#6b5000;flex-wrap:wrap}
+.edit-banner-title{font-weight:700}
+.edit-banner-note{font-size:12px;margin-top:2px;line-height:1.6}
+.edit-banner-warn{font-size:12px;margin-top:4px;color:#b03a00;font-weight:700}
+.edit-banner button{padding:6px 12px;font-size:12px;background:#fff;border:1px solid #c9a227;color:#6b5000;border-radius:6px;cursor:pointer;font-family:inherit}
 .search-box{width:100%;padding:8px 12px;font-size:13px;border:1px solid #ccc;border-radius:8px;margin-bottom:12px;font-family:inherit}
 .search-box:focus{outline:2px solid #185FA5;border-color:#185FA5}
 .sync-bar{font-size:12px;margin-bottom:10px;min-height:18px}
@@ -141,6 +150,16 @@ input[type=number]{width:72px;text-align:right}
     </p>
   </div>
 
+  <!-- 修正中バナー -->
+  <div class="edit-banner" id="editBanner">
+    <div>
+      <div class="edit-banner-title" id="editBannerTitle"></div>
+      <div class="edit-banner-note">直したら「上書き保存」を押すと、この記録が更新されます。元の記録を残したいときは「別の記録として保存」を押してください。</div>
+      <div class="edit-banner-warn" id="editBannerWarn"></div>
+    </div>
+    <button onclick="clearEditing()">修正をやめる</button>
+  </div>
+
   <!-- 生徒情報 -->
   <div class="section">
     <div class="section-title">生徒情報（任意）</div>
@@ -192,7 +211,8 @@ input[type=number]{width:72px;text-align:right}
           </div>
           <div id="s_formula" class="rule-box"></div>
           <div class="btn-row">
-            <button class="save-btn" onclick="saveRecord('standard')">💾 GitHubに保存</button>
+            <button class="save-btn" id="sv_s" onclick="saveRecord('standard')">💾 GitHubに保存</button>
+            <button class="save-btn save-new-btn" id="sn_s" style="display:none" onclick="saveRecord('standard',true)">💾 別の記録として保存</button>
             <button class="dl-btn" onclick="downloadExcel('standard')">⬇ Excelでダウンロード</button>
           </div>
           <div class="dl-status" id="dl_s_status"></div>
@@ -219,7 +239,8 @@ input[type=number]{width:72px;text-align:right}
         <div class="section-title">欠席回ごとの見込点</div>
         <div id="c_resultCards"></div>
         <div class="btn-row">
-          <button class="save-btn" onclick="saveRecord('consecutive')">💾 GitHubに保存</button>
+          <button class="save-btn" id="sv_c" onclick="saveRecord('consecutive')">💾 GitHubに保存</button>
+            <button class="save-btn save-new-btn" id="sn_c" style="display:none" onclick="saveRecord('consecutive',true)">💾 別の記録として保存</button>
           <button class="dl-btn" onclick="downloadExcel('consecutive')">⬇ Excelでダウンロード</button>
         </div>
         <div class="dl-status" id="dl_c_status"></div>
@@ -254,7 +275,8 @@ input[type=number]{width:72px;text-align:right}
         </div>
         <div id="f_formula" class="rule-box"></div>
         <div class="btn-row">
-          <button class="save-btn" onclick="saveRecord('firstAbsent')">💾 GitHubに保存</button>
+          <button class="save-btn" id="sv_f" onclick="saveRecord('firstAbsent')">💾 GitHubに保存</button>
+            <button class="save-btn save-new-btn" id="sn_f" style="display:none" onclick="saveRecord('firstAbsent',true)">💾 別の記録として保存</button>
           <button class="dl-btn" onclick="downloadExcel('firstAbsent')">⬇ Excelでダウンロード</button>
         </div>
         <div class="dl-status" id="dl_f_status"></div>
@@ -288,6 +310,7 @@ input[type=number]{width:72px;text-align:right}
     <div class="modal-sub" id="modalSub"></div>
     <div id="modalBody"></div>
     <div class="modal-btns">
+      <button class="save-btn" onclick="editFromModal()">✏ 入力画面で修正</button>
       <button class="dl-btn" onclick="downloadFromModal()">⬇ Excelでダウンロード</button>
       <button class="list-clear-btn" onclick="deleteFromModal()" style="padding:9px 16px;font-size:13px">🗑 この記録を削除</button>
     </div>
@@ -307,6 +330,7 @@ const N = 5;
 let ghPat = '', ghOwner = '';
 let records = [], currentFileSha = null, currentModalId = null;
 let sResult=null, cResults=null, fResult=null;
+let editingId=null, editingMode=null;
 
 const cState = {
   status:  ['present','absent','absent','absent','absent'],
@@ -548,7 +572,7 @@ function calcF(){
 }
 
 // ===== 保存 =====
-async function saveRecord(mode){
+async function saveRecord(mode, asNew=false){
   const statusId=mode==='standard'?'dl_s_status':mode==='consecutive'?'dl_c_status':'dl_f_status';
   const statusEl=document.getElementById(statusId);
   if(!ghPat||!ghOwner){statusEl.className='dl-status dl-err';statusEl.textContent='GitHub設定が未完了です（右上の「⚙ GitHub設定」から設定してください）';return;}
@@ -561,23 +585,111 @@ async function saveRecord(mode){
     if(!cResults){statusEl.textContent='先に計算を完了してください';return;}
     const absent=cResults.filter(r=>r.type==='absent'&&!r.pending&&r.r1!==undefined);
     if(absent.length===0){statusEl.textContent='欠席回の結果がありません';return;}
-    data={mode,student,result:absent.map(r=>({...r,examName:EXAM_NAMES[r.idx]}))};
+    // input：入力内容そのもの（あとで読み戻して修正するために保存）
+    data={mode,student,result:absent.map(r=>({...r,examName:EXAM_NAMES[r.idx]})),input:JSON.parse(JSON.stringify(cState))};
   } else {
     if(!fResult){statusEl.textContent='先に計算を完了してください';return;}
     data={mode,student,result:fResult};
   }
-  const record={id:Date.now()+'_'+Math.random().toString(36).slice(2),savedAt:Date.now(),...data};
+  const overwrite = !asNew && editingId && editingMode===mode;
+  const prev = records.slice();
+  let msg = '✓ GitHubに保存しました（「👤 生徒一覧」タブで確認できます）';
   statusEl.className='dl-status sync-ing';statusEl.textContent='⏳ GitHubに保存中...';
   try {
-    records.unshift(record);
+    const idx = overwrite ? records.findIndex(r=>r.id===editingId) : -1;
+    if (overwrite && idx>=0) {
+      records.splice(idx,1);
+      records.unshift({id:editingId,savedAt:Date.now(),...data});
+      msg = '✓ 上書き保存しました（「👤 生徒一覧」タブで確認できます）';
+    } else {
+      records.unshift({id:Date.now()+'_'+Math.random().toString(36).slice(2),savedAt:Date.now(),...data});
+      if (overwrite) msg = '✓ 元の記録が見つからなかったため、新しい記録として保存しました';
+    }
     await saveToGitHub();
+    if (editingId) clearEditing();
     statusEl.className='dl-status dl-ok';
-    statusEl.textContent='✓ GitHubに保存しました（「👤 生徒一覧」タブで確認できます）';
+    statusEl.textContent=msg;
     setTimeout(()=>{statusEl.textContent='';statusEl.className='dl-status';},5000);
   } catch(e) {
-    records.shift();
+    records = prev;
     statusEl.className='dl-status dl-err';statusEl.textContent='保存エラー: '+e.message;
   }
+}
+
+// ===== 保存した記録を入力画面に読み戻して修正 =====
+function setVal(id,v){document.getElementById(id).value=(v===null||v===undefined)?'':v;}
+
+function updateSaveButtons(){
+  const map={standard:'s',consecutive:'c',firstAbsent:'f'};
+  Object.keys(map).forEach(m=>{
+    const k=map[m], ow = !!editingId && editingMode===m;
+    const sv=document.getElementById('sv_'+k), sn=document.getElementById('sn_'+k);
+    if(sv) sv.textContent = ow ? '💾 上書き保存' : '💾 GitHubに保存';
+    if(sn) sn.style.display = ow ? 'inline-flex' : 'none';
+  });
+}
+function clearEditing(){
+  editingId=null; editingMode=null;
+  document.getElementById('editBanner').style.display='none';
+  document.getElementById('editBannerWarn').textContent='';
+  updateSaveButtons();
+}
+
+// 連続欠席：入力内容（input）が無い古い記録から、できる範囲で復元する
+function reconstructConsecutiveInput(rec){
+  const st={status:Array(N).fill('present'),score1:Array(N).fill(null),max1:Array(N).fill(null),
+            score2:Array(N).fill(null),max2:Array(N).fill(null),coeff:Array(N).fill('0.7')};
+  const sorted=rec.result.slice().sort((a,b)=>a.idx-b.idx);
+  const first=sorted[0];
+  for(let i=0;i<N;i++){ if(i>first.idx) st.status[i]='absent'; }
+  sorted.forEach(r=>{ st.status[r.idx]='absent'; st.max1[r.idx]=r.am1; st.max2[r.idx]=r.am2; st.coeff[r.idx]=String(r.k); });
+  const before=[]; for(let i=0;i<first.idx;i++){ if(st.status[i]==='present') before.push(i); }
+  if(before.length===1){ const i=before[0]; st.score1[i]=first.cs1; st.max1[i]=first.cm1; st.score2[i]=first.cs2; st.max2[i]=first.cm2; }
+  return st;
+}
+
+function loadRecordIntoForm(rec){
+  const s=rec.student||{};
+  setVal('st_year',s.year); setVal('st_class',s.cls); setVal('st_num',s.num); setVal('st_name',s.name);
+  let warn='';
+  const r=rec.result;
+  if(rec.mode==='standard'){
+    document.getElementById('absType').value = Number(r.k)===0.85 ? 'special' : 'normal';
+    setVal('s_score1',r.s1); setVal('s_max1',r.m1); setVal('s_score2',r.s2); setVal('s_max2',r.m2);
+    setVal('s_absMax1',r.am1); setVal('s_absMax2',r.am2);
+    updateAbsType();
+  } else if(rec.mode==='firstAbsent'){
+    document.getElementById('f_absType').value = Number(r.k)===0.85 ? 'special' : 'normal';
+    setVal('f_score1',r.s1); setVal('f_max1',r.m1); setVal('f_score2',r.s2); setVal('f_max2',r.m2);
+    setVal('f_absMax1',r.am1); setVal('f_absMax2',r.am2);
+    calcF();
+  } else {
+    const st = (rec.input && rec.input.status) ? rec.input : reconstructConsecutiveInput(rec);
+    Object.keys(cState).forEach(k=>{ cState[k]=(st[k]||[]).slice(); });
+    buildRows(); calcC();
+    // 復元した入力で、保存時と同じ見込点になるか確認
+    const now=cResults.filter(x=>x.type==='absent'&&!x.pending&&x.r1!==undefined);
+    const same=rec.result.every(x=>{const m=now.find(y=>y.idx===x.idx);return m&&m.r1===x.r1&&m.r2===x.r2;});
+    if(!same) warn='※ 受験した回の得点が保存されていなかったため、一部が空欄です。得点を入力し直してください。';
+  }
+  editingId=rec.id; editingMode=rec.mode;
+  const nameStr=s.name||'氏名未入力';
+  document.getElementById('editBannerTitle').textContent=`✏ 「${nameStr}」の記録を修正中（保存日 ${fmtDate(rec.savedAt)}）`;
+  document.getElementById('editBannerWarn').textContent=warn;
+  document.getElementById('editBanner').style.display='flex';
+  setTab(rec.mode);
+  updateSaveButtons();
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+function editRecord(id,e){
+  if(e) e.stopPropagation();
+  const rec=records.find(r=>r.id===id);
+  if(rec) loadRecordIntoForm(rec);
+}
+function editFromModal(){
+  const rec=records.find(r=>r.id===currentModalId);
+  closeModal();
+  if(rec) loadRecordIntoForm(rec);
 }
 
 // ===== 生徒一覧 =====
@@ -614,6 +726,7 @@ function renderList(){
         <div><span class="student-card-name">${nameStr}</span><span class="student-card-tag tag-${rec.mode}">${modeLabels[rec.mode]||rec.mode}</span></div>
         <div style="display:flex;align-items:center;gap:8px">
           <span style="font-size:11px;color:#888">${fmtDate(rec.savedAt)}</span>
+          <button class="student-card-edit" onclick="editRecord('${rec.id}',event)">修正</button>
           <button class="student-card-del" onclick="deleteRecord('${rec.id}',event)">削除</button>
         </div>
       </div>
@@ -628,7 +741,7 @@ async function deleteRecord(id,e){
   e.stopPropagation();
   if(!confirm('この記録を削除しますか？'))return;
   const prev=[...records];records=records.filter(r=>r.id!==id);
-  try{await saveToGitHub();renderList();}
+  try{await saveToGitHub();if(editingId===id)clearEditing();renderList();}
   catch(err){records=prev;alert('削除エラー: '+err.message);}
 }
 
@@ -668,7 +781,7 @@ async function deleteFromModal(){
   if(!currentModalId)return;
   if(!confirm('この記録を削除しますか？'))return;
   const prev=[...records];records=records.filter(r=>r.id!==currentModalId);
-  try{await saveToGitHub();closeModal();renderList();}
+  try{await saveToGitHub();if(editingId===currentModalId)clearEditing();closeModal();renderList();}
   catch(e){records=prev;alert('削除エラー: '+e.message);}
 }
 function downloadFromModal(){
