@@ -800,7 +800,7 @@ const XL_FILL_FIRST  = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF
 const XL_FILL_YELLOW = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } }; // 黄色（見込点）
 
 function xlStyle(cell, opt = {}) {
-  cell.font = { name: XL_FONT, size: 12, bold: !!opt.bold };
+  cell.font = { name: XL_FONT, size: opt.size || 12, bold: !!opt.bold };
   cell.alignment = { horizontal: 'center', vertical: 'middle', shrinkToFit: !!opt.shrink };
   if (opt.fill) cell.fill = opt.fill;
   if (opt.border !== false) {
@@ -835,6 +835,7 @@ async function buildExcelBlob(mode, student, sRes, cRes, fRes, dateObj) {
   if (mode === 'standard') typeText = `標準ケース／${Number(sRes.k) === 0.85 ? 'やむを得ない事情' : '通常欠席'}`;
   else if (mode === 'firstAbsent') typeText = `年度初回欠席／${Number(fRes.k) === 0.85 ? 'やむを得ない事情' : '通常欠席'}`;
 
+  // 種別セルの色：標準＝薄いオレンジ／連続欠席＝薄いグリーン／年度初回欠席＝薄い赤
   const typeFill = mode === 'consecutive' ? XL_FILL_CONSEC : mode === 'firstAbsent' ? XL_FILL_FIRST : XL_FILL_TYPE;
 
   const wb = new ExcelJS.Workbook();
@@ -843,24 +844,26 @@ async function buildExcelBlob(mode, student, sRes, cRes, fRes, dateObj) {
                  margins: { left: 0.5, right: 0.5, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 },
                  horizontalCentered: true }
   });
-  // 列幅（添付見本に準拠）
-  [10, 16, 15, 17, 16, 36, 17, 9].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  // 列幅（最新の見本）
+  [9.78, 22.22, 16.11, 16.22, 16.11, 6.22, 15.11, 8.55].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
 
-  // タイトル
+  // 1行目：タイトル
+  xlSet(ws, 'A1', '見込点算出記録', { border: false });
   ws.mergeCells('A1:H1');
-  xlSet(ws, 'A1', '見込点算出記録', { border: false, bold: true });
-  ws.getRow(1).height = 26;
+  ws.getRow(1).height = 20.85;
 
-  // 算出日・種別 / 氏名・年組番
-  xlSet(ws, 'A3', '算出日'); xlSet(ws, 'B3', dateStr, { shrink: true });
-  xlSet(ws, 'E3', '種別');   xlSet(ws, 'F3', typeText, { fill: typeFill, bold: true, shrink: true });
-  xlSet(ws, 'A4', '氏名');   xlSet(ws, 'B4', student.name || '—', { shrink: true });
-  xlSet(ws, 'E4', '年　組　番'); xlSet(ws, 'F4', classStr, { shrink: true });
-  [3, 4].forEach(r => ws.getRow(r).height = 22);
+  // 3行目：算出日 ／ 年組番 ／ 氏名
+  xlSet(ws, 'A3', '算出日');     xlSet(ws, 'B3', dateStr, { shrink: true });
+  xlSet(ws, 'D3', '年　組　番'); xlSet(ws, 'E3', classStr, { shrink: true });
+  xlSet(ws, 'F3', '氏名');       xlSet(ws, 'G3', student.name || '—', { shrink: true });
+  // 4行目：種別（欠席の種類。10ポイント・色付き）
+  xlSet(ws, 'A4', '種別');       xlSet(ws, 'B4', typeText, { fill: typeFill, size: 10, shrink: true });
+  ws.getRow(3).height = 17.55; ws.getRow(4).height = 17.55;
 
-  // 計算詳細
+  // 6行目：計算詳細
+  xlSet(ws, 'A6', '■ 計算詳細', { border: false });
   ws.mergeCells('A6:H6');
-  xlSet(ws, 'A6', '■ 計算詳細', { border: false, bold: true });
+  ws.getRow(6).height = 14.4;
 
   let row = 8;
   const hdrNormal = ['', '受験済み得点', '受験済み配点', '得点率（切捨）', '欠席試験配点', '係数', '計算式', '見込点'];
@@ -868,27 +871,27 @@ async function buildExcelBlob(mode, student, sRes, cRes, fRes, dateObj) {
   const hdrNext   = ['', '次試験得点', '次試験配点', '得点率（切捨）', '欠席試験配点', '係数', '計算式', '見込点'];
 
   function addObs(label, s, m, pct, absMax, k, result, hdr) {
-    // 見出し行
     // A列：観点名（見出し行とデータ行の2セルを結合。罫線を引いてから結合する）
-    xlSet(ws, 'A' + row, label, { bold: true });
+    xlSet(ws, 'A' + row, label);
     ws.mergeCells('A' + row + ':A' + (row + 1));
+    // 見出し行
     hdr.forEach((t, i) => {
       if (i === 0) return;
       const addr = String.fromCharCode(65 + i) + row;
-      xlSet(ws, addr, t, { fill: i === 7 ? XL_FILL_YELLOW : undefined, bold: true });
+      xlSet(ws, addr, t, { fill: i === 7 ? XL_FILL_YELLOW : undefined });
     });
-    ws.getRow(row).height = 22;
+    ws.getRow(row).height = 17.55;
     row++;
-    // データ行（B〜H）
+    // データ行
     xlSet(ws, 'B' + row, s);
     xlSet(ws, 'C' + row, m);
     xlSet(ws, 'D' + row, pct + '%');
     xlSet(ws, 'E' + row, absMax);
     xlSet(ws, 'F' + row, Number(k));
     xlSet(ws, 'G' + row, `${absMax}×${pct}%×${k}`, { shrink: true });
-    xlSet(ws, 'H' + row, result, { fill: XL_FILL_YELLOW, bold: true });
-    ws.getRow(row).height = 24;
-    row += 2;
+    xlSet(ws, 'H' + row, result, { fill: XL_FILL_YELLOW });
+    ws.getRow(row).height = 19.2;
+    row += 2;   // 次の観点との間に1行あける
   }
 
   if (mode === 'standard') {
@@ -899,9 +902,10 @@ async function buildExcelBlob(mode, student, sRes, cRes, fRes, dateObj) {
     addObs('第2観点', fRes.s2, fRes.m2, fRes.p2, fRes.am2, fRes.k, fRes.r2, hdrNext);
   } else {
     cRes.forEach(r => {
+      // 各回の見出し行（種別と同じ色）。罫線・色を付けてから結合する
+      xlSet(ws, 'A' + row, `● ${r.examName}（欠席）　${xlAbsLabel(r.k)}`, { fill: typeFill });
       ws.mergeCells('A' + row + ':H' + row);
-      xlSet(ws, 'A' + row, `● ${r.examName}（欠席）　${xlAbsLabel(r.k)}`, { fill: typeFill, bold: true });
-      ws.getRow(row).height = 22;
+      ws.getRow(row).height = 17.55;
       row++;
       addObs('第1観点', r.cs1, r.cm1, r.p1, r.am1, r.k, r.r1, hdrCum);
       addObs('第2観点', r.cs2, r.cm2, r.p2, r.am2, r.k, r.r2, hdrCum);
