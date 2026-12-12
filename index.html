@@ -6,6 +6,8 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧮</text></svg>">
 <title>見込点計算ツール（2026年3月改訂版）</title>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:'Helvetica Neue',Arial,'Hiragino Kaku Gothic ProN','Hiragino Sans',Meiryo,sans-serif;background:#f5f5f5;color:#222;font-size:14px;line-height:1.6}
@@ -74,6 +76,8 @@ input[type=number]{width:72px;text-align:right}
 .student-card-del:hover{border-color:#e74c3c;color:#e74c3c}
 .student-card-edit{padding:3px 10px;font-size:11px;background:#fff;border:1px solid #185FA5;color:#185FA5;border-radius:4px;cursor:pointer;font-family:inherit}
 .student-card-edit:hover{background:#e8f0fb}
+.pdf-btn{display:inline-flex;align-items:center;gap:6px;padding:9px 20px;font-size:13px;font-weight:700;background:#c0392b;color:#fff;border:none;border-radius:7px;cursor:pointer;font-family:inherit}
+.pdf-btn:hover{background:#962d22}
 .save-new-btn{background:#fff;color:#27ae60;border:1px solid #27ae60}
 .save-new-btn:hover{background:#eaf7ee}
 .edit-banner{background:#fff8e1;border:1px solid #f0c040;border-radius:10px;padding:10px 14px;margin-bottom:1rem;display:none;justify-content:space-between;align-items:center;gap:10px;font-size:13px;color:#6b5000;flex-wrap:wrap}
@@ -214,6 +218,7 @@ input[type=number]{width:72px;text-align:right}
             <button class="save-btn" id="sv_s" onclick="saveRecord('standard')">💾 GitHubに保存</button>
             <button class="save-btn save-new-btn" id="sn_s" style="display:none" onclick="saveRecord('standard',true)">💾 別の記録として保存</button>
             <button class="dl-btn" onclick="downloadExcel('standard')">⬇ Excelでダウンロード</button>
+            <button class="pdf-btn" onclick="downloadPdf('standard')">📄 PDFでダウンロード</button>
           </div>
           <div class="dl-status" id="dl_s_status"></div>
         </div>
@@ -242,6 +247,7 @@ input[type=number]{width:72px;text-align:right}
           <button class="save-btn" id="sv_c" onclick="saveRecord('consecutive')">💾 GitHubに保存</button>
             <button class="save-btn save-new-btn" id="sn_c" style="display:none" onclick="saveRecord('consecutive',true)">💾 別の記録として保存</button>
           <button class="dl-btn" onclick="downloadExcel('consecutive')">⬇ Excelでダウンロード</button>
+            <button class="pdf-btn" onclick="downloadPdf('consecutive')">📄 PDFでダウンロード</button>
         </div>
         <div class="dl-status" id="dl_c_status"></div>
       </div>
@@ -278,6 +284,7 @@ input[type=number]{width:72px;text-align:right}
           <button class="save-btn" id="sv_f" onclick="saveRecord('firstAbsent')">💾 GitHubに保存</button>
             <button class="save-btn save-new-btn" id="sn_f" style="display:none" onclick="saveRecord('firstAbsent',true)">💾 別の記録として保存</button>
           <button class="dl-btn" onclick="downloadExcel('firstAbsent')">⬇ Excelでダウンロード</button>
+            <button class="pdf-btn" onclick="downloadPdf('firstAbsent')">📄 PDFでダウンロード</button>
         </div>
         <div class="dl-status" id="dl_f_status"></div>
       </div>
@@ -312,6 +319,7 @@ input[type=number]{width:72px;text-align:right}
     <div class="modal-btns">
       <button class="save-btn" onclick="editFromModal()">✏ 入力画面で修正</button>
       <button class="dl-btn" onclick="downloadFromModal()">⬇ Excelでダウンロード</button>
+      <button class="pdf-btn" onclick="downloadPdfFromModal()">📄 PDFでダウンロード</button>
       <button class="list-clear-btn" onclick="deleteFromModal()" style="padding:9px 16px;font-size:13px">🗑 この記録を削除</button>
     </div>
   </div>
@@ -950,6 +958,145 @@ async function downloadExcelFromRecord(rec){
     else blob=await buildExcelBlob(rec.mode,s,null,null,rec.result,d);
     xlSaveBlob(blob,`見込点算出_${s.name||'未入力'}_${xlDateStamp(d)}.xlsx`);
   }catch(e){alert('Excel出力エラー: '+e.message);}
+}
+
+// ===== PDF出力（Excelと同じ見た目の表を描いて、A4縦のPDFにする） =====
+const PDF_COLS = [9.78, 22.22, 16.11, 16.22, 16.11, 6.22, 15.11, 8.55];   // Excelの列幅
+const PDF_SHEET_W = 780;                                                    // 表の幅(px)
+const PDF_FILL = { standard: '#FDEADA', consecutive: '#E2EFDA', firstAbsent: '#FFC7CE', yellow: '#FFFF00' };
+
+function pdfEsc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function pdfModel(mode, student, sRes, cRes, fRes, dateObj){
+  const d = dateObj || new Date();
+  const classStr = [student.year ? student.year + '年' : '', student.cls ? student.cls + '組' : '', student.num ? student.num + '番' : ''].filter(Boolean).join(' ') || '—';
+  let typeText = '連続欠席';
+  if (mode === 'standard') typeText = `標準ケース／${Number(sRes.k) === 0.85 ? 'やむを得ない事情' : '通常欠席'}`;
+  else if (mode === 'firstAbsent') typeText = `年度初回欠席／${Number(fRes.k) === 0.85 ? 'やむを得ない事情' : '通常欠席'}`;
+  const hdrs = {
+    standard:    ['受験済み得点','受験済み配点'],
+    consecutive: ['累計得点','累計配点'],
+    firstAbsent: ['次試験得点','次試験配点']
+  }[mode];
+  const obs = (label,s,m,pct,absMax,k,result) => ({label,s,m,pct,absMax,k,result,hdrs});
+  let blocks;
+  if (mode === 'standard')       blocks = [{title:null, obs:[obs('第1観点',sRes.s1,sRes.m1,sRes.p1,sRes.am1,sRes.k,sRes.r1), obs('第2観点',sRes.s2,sRes.m2,sRes.p2,sRes.am2,sRes.k,sRes.r2)]}];
+  else if (mode === 'firstAbsent') blocks = [{title:null, obs:[obs('第1観点',fRes.s1,fRes.m1,fRes.p1,fRes.am1,fRes.k,fRes.r1), obs('第2観点',fRes.s2,fRes.m2,fRes.p2,fRes.am2,fRes.k,fRes.r2)]}];
+  else blocks = cRes.map(r => ({title:`● ${r.examName}（欠席）　${xlAbsLabel(r.k)}`, obs:[obs('第1観点',r.cs1,r.cm1,r.p1,r.am1,r.k,r.r1), obs('第2観点',r.cs2,r.cm2,r.p2,r.am2,r.k,r.r2)]}));
+  return { dateStr:`${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日`, classStr, name:student.name||'—', typeText, typeFill:PDF_FILL[mode], blocks };
+}
+
+function pdfSheetHtml(m){
+  const tot = PDF_COLS.reduce((a,b)=>a+b,0);
+  const cols = PDF_COLS.map(w=>`<col style="width:${(w/tot*PDF_SHEET_W).toFixed(1)}px">`).join('');
+  const cell = (txt, o={}) => {
+    const st = [];
+    if (o.fill) st.push(`background:${o.fill}`);
+    const tdCls = o.nb ? '' : ' class="b"';
+    const span = (o.colspan?` colspan="${o.colspan}"`:'') + (o.rowspan?` rowspan="${o.rowspan}"`:'');
+    const inner = `<div class="c"${o.shrink?' data-shrink="1"':''}${o.size?` style="font-size:${o.size}px"`:''}>${pdfEsc(txt)}</div>`;
+    return `<td${tdCls}${span}${st.length?` style="${st.join(';')}"`:''}>${inner}</td>`;
+  };
+  const blank = (h=19) => `<tr style="height:${h}px"><td colspan="8"></td></tr>`;
+  const Y = PDF_FILL.yellow;
+  let rows = '';
+  rows += `<tr style="height:27px">${cell('見込点算出記録',{nb:1,colspan:8})}</tr>`;
+  rows += blank();
+  rows += `<tr style="height:22px">${cell('算出日')}${cell(m.dateStr,{shrink:1})}<td></td>${cell('年　組　番')}${cell(m.classStr,{shrink:1})}${cell('氏名')}${cell(m.name,{shrink:1})}<td></td></tr>`;
+  rows += `<tr style="height:22px">${cell('種別')}${cell(m.typeText,{fill:m.typeFill,shrink:1,size:12.5})}<td colspan="6"></td></tr>`;
+  rows += blank();
+  rows += `<tr style="height:18px">${cell('■ 計算詳細',{nb:1,colspan:8})}</tr>`;
+  rows += blank();
+  m.blocks.forEach((b,bi)=>{
+    if (b.title) rows += `<tr style="height:22px">${cell(b.title,{colspan:8,fill:m.typeFill})}</tr>`;
+    b.obs.forEach((o,oi)=>{
+      rows += `<tr style="height:22px">${cell(o.label,{rowspan:2})}${cell(o.hdrs[0])}${cell(o.hdrs[1])}${cell('得点率（切捨）')}${cell('欠席試験配点')}${cell('係数')}${cell('計算式')}${cell('見込点',{fill:Y})}</tr>`;
+      rows += `<tr style="height:25px">${cell(o.s)}${cell(o.m)}${cell(o.pct+'%')}${cell(o.absMax)}${cell(o.k)}${cell(`${o.absMax}×${o.pct}%×${o.k}`,{shrink:1})}${cell(o.result,{fill:Y})}</tr>`;
+      const last = (bi===m.blocks.length-1) && (oi===b.obs.length-1);
+      if (!last) rows += blank();
+    });
+  });
+  return `<div class="pdf-sheet"><style>
+.pdf-sheet{width:${PDF_SHEET_W}px;background:#fff;color:#000;font-family:'ＭＳ Ｐゴシック','MS PGothic','Hiragino Kaku Gothic ProN','Yu Gothic','Meiryo',sans-serif;font-size:15px;line-height:1.2}
+.pdf-sheet table{border-collapse:collapse;table-layout:fixed;width:${PDF_SHEET_W}px}
+.pdf-sheet td{padding:0 2px;vertical-align:middle;text-align:center;overflow:hidden}
+.pdf-sheet td.b{border:1px solid #000}
+.pdf-sheet .c{white-space:nowrap;overflow:hidden;text-align:center;width:100%}
+</style><table><colgroup>${cols}</colgroup>${rows}</table></div>`;
+}
+
+async function buildPdfBlob(mode, student, sRes, cRes, fRes, dateObj){
+  if (typeof html2canvas === 'undefined' || !(window.jspdf && window.jspdf.jsPDF))
+    throw new Error('PDF用ライブラリを読み込めませんでした（インターネット接続を確認してください）');
+  const host = document.createElement('div');
+  host.style.cssText = `position:absolute;left:-10000px;top:0;width:${PDF_SHEET_W}px;background:#fff`;
+  host.innerHTML = pdfSheetHtml(pdfModel(mode, student, sRes, cRes, fRes, dateObj));
+  document.body.appendChild(host);
+  const sheet = host.firstElementChild;
+  const prevX = window.scrollX, prevY = window.scrollY;
+  try {
+    // 文字が長いセルは、収まるまで少しずつ小さくする（Excelの「縮小して全体を表示」と同じ）
+    sheet.querySelectorAll('[data-shrink]').forEach(el=>{
+      let fs = parseFloat(getComputedStyle(el).fontSize);
+      while (el.scrollWidth > el.clientWidth + 1 && fs > 7) { fs -= 0.5; el.style.fontSize = fs + 'px'; }
+    });
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    window.scrollTo(0, 0);
+    const canvas = await html2canvas(sheet, { scale: 3, backgroundColor: '#ffffff', logging: false });
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+    // A4縦・左右余白12.7mm・上余白19.05mm・水平中央（Excelの印刷設定と同じ）
+    const pageW = 210, pageH = 297, mX = 12.7, mT = 19.05, mB = 19.05;
+    let w = pageW - mX * 2, hgt = canvas.height * w / canvas.width;
+    const maxH = pageH - mT - mB;
+    if (hgt > maxH) { const k = maxH / hgt; w *= k; hgt = maxH; }
+    pdf.addImage(canvas.toDataURL('image/png'), 'PNG', (pageW - w) / 2, mT, w, hgt, undefined, 'FAST');
+    return pdf.output('blob');
+  } finally {
+    host.remove();
+    window.scrollTo(prevX, prevY);
+  }
+}
+
+function pdfCollect(mode){
+  if (mode === 'standard')     return sResult ? { sRes: sResult } : { err: '先に計算を完了してください' };
+  if (mode === 'firstAbsent')  return fResult ? { fRes: fResult } : { err: '先に計算を完了してください' };
+  if (!cResults) return { err: '先に計算を完了してください' };
+  const absent = cResults.filter(r => r.type === 'absent' && !r.pending && r.r1 !== undefined);
+  if (absent.length === 0) return { err: '欠席回の結果がありません' };
+  return { cRes: absent.map(r => ({ ...r, examName: EXAM_NAMES[r.idx] })) };
+}
+
+async function downloadPdf(mode){
+  const statusId = mode==='standard'?'dl_s_status':mode==='consecutive'?'dl_c_status':'dl_f_status';
+  const statusEl = document.getElementById(statusId);
+  const student = getStudent();
+  const c = pdfCollect(mode);
+  if (c.err) { statusEl.className = 'dl-status'; statusEl.textContent = c.err; return; }
+  statusEl.className = 'dl-status sync-ing'; statusEl.textContent = '⏳ PDFを作成中...';
+  try {
+    const now = new Date();
+    const blob = await buildPdfBlob(mode, student, c.sRes, c.cRes, c.fRes, now);
+    const fname = `見込点算出_${student.name||'未入力'}_${xlDateStamp(now)}.pdf`;
+    xlSaveBlob(blob, fname);
+    statusEl.className = 'dl-status dl-ok'; statusEl.textContent = '✓ ダウンロードしました：' + fname;
+    setTimeout(()=>{ statusEl.textContent=''; statusEl.className='dl-status'; }, 5000);
+  } catch(e) { statusEl.className = 'dl-status dl-err'; statusEl.textContent = 'PDF出力エラー: ' + e.message; }
+}
+
+async function downloadPdfFromRecord(rec){
+  try {
+    const s = rec.student, d = new Date(rec.savedAt);
+    const blob = await buildPdfBlob(rec.mode, s,
+      rec.mode==='standard' ? rec.result : null,
+      rec.mode==='consecutive' ? rec.result : null,
+      rec.mode==='firstAbsent' ? rec.result : null, d);
+    xlSaveBlob(blob, `見込点算出_${s.name||'未入力'}_${xlDateStamp(d)}.pdf`);
+  } catch(e) { alert('PDF出力エラー: ' + e.message); }
+}
+function downloadPdfFromModal(){
+  const rec = records.find(r => r.id === currentModalId);
+  if (rec) downloadPdfFromRecord(rec);
 }
 
 // ===== 初期化 =====
