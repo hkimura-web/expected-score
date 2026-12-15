@@ -58,7 +58,7 @@ input[type=number]{width:72px;text-align:right}
 .dl-btn:hover{background:#0d4a87}
 .save-btn{display:inline-flex;align-items:center;gap:6px;padding:9px 20px;font-size:13px;font-weight:700;background:#27ae60;color:#fff;border:none;border-radius:7px;cursor:pointer;font-family:inherit}
 .save-btn:hover{background:#1e8449}
-.dl-status{font-size:12px;color:#555;margin-top:8px;min-height:18px}
+.dl-status{font-size:12px;color:#555;margin-top:8px;min-height:18px;white-space:pre-wrap;line-height:1.7}
 .dl-ok{color:#155724;font-weight:700}
 .dl-err{color:#721c24}
 .list-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:8px}
@@ -90,7 +90,7 @@ input[type=number]{width:72px;text-align:right}
 .edit-banner button{padding:6px 12px;font-size:12px;background:#fff;border:1px solid #c9a227;color:#6b5000;border-radius:6px;cursor:pointer;font-family:inherit}
 .search-box{width:100%;padding:8px 12px;font-size:13px;border:1px solid #ccc;border-radius:8px;margin-bottom:12px;font-family:inherit}
 .search-box:focus{outline:2px solid #185FA5;border-color:#185FA5}
-.sync-bar{font-size:12px;margin-bottom:10px;min-height:18px}
+.sync-bar{font-size:12px;margin-bottom:10px;min-height:18px;white-space:pre-wrap;line-height:1.7}
 .sync-ok{color:#155724;font-weight:700}
 .sync-err{color:#c0392b}
 .sync-ing{color:#888}
@@ -116,7 +116,7 @@ input[type=number]{width:72px;text-align:right}
 .settings-input{padding:6px 9px;font-size:12px;border:1px solid #b0bdd4;border-radius:6px;font-family:inherit;background:#fff}
 .settings-btn{padding:6px 14px;font-size:12px;font-weight:700;background:#185FA5;color:#fff;border:none;border-radius:6px;cursor:pointer;font-family:inherit;margin-top:6px;align-self:flex-end}
 .settings-btn:hover{background:#0d4a87}
-.settings-status{font-size:11px;margin-top:6px;min-height:16px}
+.settings-status{font-size:11px;margin-top:6px;min-height:16px;white-space:pre-wrap;line-height:1.7}
 </style>
 </head>
 <body>
@@ -366,22 +366,40 @@ async function saveSettings() {
   const pat   = document.getElementById('cfg_pat').value.trim();
   const stEl  = document.getElementById('settingsStatus');
   if (!owner || !pat) { stEl.textContent='ユーザー名とPATを両方入力してください'; stEl.className='settings-status sync-err'; return; }
-  stEl.textContent='接続確認中...'; stEl.className='settings-status sync-ing';
+  stEl.textContent='接続確認中（読み込み・書き込み）...'; stEl.className='settings-status sync-ing';
+  const hd = { 'Authorization':`token ${pat}`, 'Accept':'application/vnd.github.v3+json' };
+  const base = `https://api.github.com/repos/${owner}/${DATA_REPO}`;
   try {
-    const res = await fetch(`https://api.github.com/repos/${owner}/${DATA_REPO}`, {
-      headers: { 'Authorization':`token ${pat}`, 'Accept':'application/vnd.github.v3+json' }
+    // ① リポジトリが見えるか
+    const res = await fetch(base, { headers: hd });
+    if (!res.ok) throw new Error(ghExplain(res.status, await ghMessage(res), 'connect'));
+
+    // ② 読み込みの権限があるか（データファイルがまだ無い=404 は正常）
+    const rd = await fetch(`${base}/contents/${DATA_FILE}`, { headers: hd });
+    const readOk = rd.ok || rd.status === 404;
+    const readErr = readOk ? '' : ghExplain(rd.status, await ghMessage(rd), 'load');
+
+    // ③ 書き込みの権限があるか（空のデータを1つ作るだけ。ファイルにも履歴にも何も残りません）
+    const wr = await fetch(`${base}/git/blobs`, {
+      method: 'POST', headers: { ...hd, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: 'write-test', encoding: 'utf-8' })
     });
-    if (res.status===404) {
-      throw new Error(`リポジトリ「${DATA_REPO}」が見つかりません。GitHubで先に作成してください`);
-    } else if (res.status===401) {
-      throw new Error('PATが無効です');
-    } else if (!res.ok) {
-      throw new Error(`接続エラー (${res.status})`);
+    const writeOk = wr.ok || wr.status === 409;   // 409 = リポジトリが空（判定できないので通す）
+    const writeErr = writeOk ? '' : ghExplain(wr.status, await ghMessage(wr), 'save');
+
+    // 設定そのものは保存しておく（入力し直さなくて済むように）
+    ghPat = pat; ghOwner = owner;
+    localStorage.setItem(CFG_KEY, JSON.stringify({ pat, owner }));
+
+    if (readOk && writeOk) {
+      stEl.textContent = '✓ 接続成功（読み込み・書き込みともにOK）・保存しました'; stEl.className = 'settings-status sync-ok';
+      setTimeout(()=>{ document.getElementById('settingsPanel').style.display='none'; }, 1500);
+    } else {
+      const lines = [];
+      if (!readOk)  lines.push('⚠ 読み込みができません\n' + readErr);
+      if (!writeOk) lines.push((readOk ? '⚠ 読み込みはできますが、書き込みができません（このままでは保存できません）\n' : '⚠ 書き込みもできません\n') + writeErr);
+      stEl.textContent = lines.join('\n\n'); stEl.className = 'settings-status sync-err';
     }
-    ghPat=pat; ghOwner=owner;
-    localStorage.setItem(CFG_KEY, JSON.stringify({pat, owner}));
-    stEl.textContent='✓ 接続成功・保存しました'; stEl.className='settings-status sync-ok';
-    setTimeout(()=>{ document.getElementById('settingsPanel').style.display='none'; },1200);
     await loadFromGitHub(false);
   } catch(e) {
     stEl.textContent='エラー: '+e.message; stEl.className='settings-status sync-err';
@@ -403,6 +421,37 @@ function toggleSettings() {
 }
 
 // ===== GitHub API =====
+// GitHubが返したエラーの「理由」を取り出し、日本語の対処法つきの文章にする
+async function ghMessage(res) {
+  try { const j = await res.clone().json(); return (j && j.message) ? String(j.message) : ''; } catch (e) { return ''; }
+}
+function ghExplain(status, msg, ctx) {
+  const m = (msg || '').toLowerCase();
+  let head, tip = '';
+  if (status === 401) {
+    head = 'トークンが無効です（間違い・期限切れ・作り直して古くなった、など）';
+    tip = 'GitHubでトークンを確認し、「⚙ GitHub設定」に正しいトークンを入れ直してください。';
+  } else if (status === 403 && (m.includes('rate limit') || m.includes('abuse'))) {
+    head = 'GitHubへのアクセスが多すぎて、一時的に止められています';
+    tip = '数分待ってから、もう一度お試しください。';
+  } else if (status === 403 && (m.includes('rule') || m.includes('protected'))) {
+    head = 'このリポジトリの保護設定（ブランチ保護・ルールセット）で、直接の書き込みが禁止されています';
+    tip = `GitHubの ${DATA_REPO} → Settings → Rules / Branches で、mainブランチの保護を確認してください。`;
+  } else if (status === 403) {
+    head = ctx === 'load' ? 'このトークンには、ファイルを読む権限がありません' : 'このトークンには、書き込みの権限がありません';
+    tip = 'GitHubでこのトークンの Permissions → Contents を「Read and write」にしてください。それでも直らないときは、いま入れているトークンが別のトークンではないか確認し、「⚙ GitHub設定」に正しいトークンを入れ直してください。';
+  } else if (status === 404) {
+    head = 'リポジトリが見つからないか、このトークンでは見ることができません';
+    tip = `ユーザー名と、リポジトリ名（${DATA_REPO}）、トークンの Repository access を確認してください。`;
+  } else if (status === 409 || (status === 422 && m.includes('sha'))) {
+    head = '別のPCが先にデータを更新していました';
+    tip = '生徒一覧の「🔄 最新データを取得」を押して最新にしてから、もう一度保存してください。';
+  } else {
+    head = 'GitHubとの通信でエラーが起きました';
+  }
+  return `${head}（HTTP ${status}）` + (tip ? `\n→ ${tip}` : '') + `\n［GitHubからのメッセージ：${msg || 'なし'}］`;
+}
+
 function ghHeaders() {
   return { 'Authorization':`token ${ghPat}`, 'Content-Type':'application/json', 'Accept':'application/vnd.github.v3+json' };
 }
@@ -416,7 +465,7 @@ async function loadFromGitHub(showMsg=true) {
   try {
     const res = await fetch(`https://api.github.com/repos/${ghOwner}/${DATA_REPO}/contents/${DATA_FILE}`, { headers:ghHeaders() });
     if (res.status===404) { records=[]; currentFileSha=null; setSyncBar('ok','データなし（初回）'); renderList(); return; }
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new Error(ghExplain(res.status, await ghMessage(res), 'load'));
     const data = await res.json();
     currentFileSha = data.sha;
     const decoded = decodeURIComponent(escape(atob(data.content.replace(/\n/g,''))));
@@ -434,7 +483,7 @@ async function saveToGitHub() {
   const res = await fetch(`https://api.github.com/repos/${ghOwner}/${DATA_REPO}/contents/${DATA_FILE}`, {
     method:'PUT', headers:ghHeaders(), body:JSON.stringify(body)
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw new Error(ghExplain(res.status, await ghMessage(res), 'save'));
   const data = await res.json();
   currentFileSha = data.content.sha;
 }
