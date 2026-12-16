@@ -77,6 +77,11 @@ input[type=number]{width:72px;text-align:right}
 .tag-firstAbsent{background:#e8f6e8;color:#155724}
 .student-card-del{padding:3px 10px;font-size:11px;background:#fff;border:1px solid #ccc;color:#888;border-radius:4px;cursor:pointer;font-family:inherit}
 .student-card-del:hover{border-color:#e74c3c;color:#e74c3c}
+.chip{display:inline-block;font-size:11px;padding:1px 9px;border-radius:10px;margin-right:6px;font-weight:600}
+.chip-subject{background:#eaf0ff;color:#2b3a8f}
+.chip-exam{background:#fff1d6;color:#8a5a00}
+.subject-row{margin-top:14px}
+.subject-note{font-size:11px;color:#999;margin-top:4px;line-height:1.6}
 .student-card-edit{padding:3px 10px;font-size:11px;background:#fff;border:1px solid #185FA5;color:#185FA5;border-radius:4px;cursor:pointer;font-family:inherit}
 .student-card-edit:hover{background:#e8f0fb}
 .pdf-btn{display:inline-flex;align-items:center;gap:6px;padding:9px 20px;font-size:13px;font-weight:700;background:#c0392b;color:#fff;border:none;border-radius:7px;cursor:pointer;font-family:inherit}
@@ -169,12 +174,20 @@ input[type=number]{width:72px;text-align:right}
 
   <!-- 生徒情報 -->
   <div class="section">
-    <div class="section-title">生徒情報（任意）</div>
+    <div class="section-title">生徒・科目の情報（任意）</div>
     <div class="student-grid">
-      <div class="student-field"><span class="student-label">年</span><input type="text" id="st_year" placeholder="例：1" style="width:100%"></div>
+      <div class="student-field"><span class="student-label">年</span><input type="text" id="st_year" placeholder="例：S1" oninput="buildSubjectOptions()" style="width:100%"></div>
       <div class="student-field"><span class="student-label">組</span><input type="text" id="st_class" placeholder="例：A" style="width:100%"></div>
       <div class="student-field"><span class="student-label">番</span><input type="text" id="st_num" placeholder="例：15" style="width:100%"></div>
       <div class="student-field"><span class="student-label">氏名</span><input type="text" id="st_name" placeholder="例：山田 太郎" style="width:100%"></div>
+    </div>
+    <div class="subject-row">
+      <span class="student-label">科目</span>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
+        <select id="st_subject_sel" onchange="onSubjectChange()" style="min-width:260px"></select>
+        <input type="text" id="st_subject_free" placeholder="科目名を入力" style="display:none;flex:1;min-width:200px">
+      </div>
+      <div class="subject-note">「年」に S1・J2 のように入れると、その学年の科目だけが選べます。一覧にない科目は「その他」を選んで、自由に入力できます。</div>
     </div>
   </div>
 
@@ -196,6 +209,10 @@ input[type=number]{width:72px;text-align:right}
         <option value="official">公欠・出停・忌引（分母から除外）</option>
       </select>
       <div id="officialNote" class="rule-box" style="display:none;margin-top:10px">公欠・出停・忌引の場合、該当試験は存在しなかったものとして計算します（分母から引く）。このツールでは見込点の算出は不要です。</div>
+      <div style="margin-top:14px">
+        <div style="font-size:12px;color:#555;margin-bottom:4px">欠席した試験（任意）</div>
+        <select id="exam_s"></select>
+      </div>
     </div>
     <div id="calcSection">
       <div class="section">
@@ -266,6 +283,8 @@ input[type=number]{width:72px;text-align:right}
       <div class="obs-row"><span class="obs-label">第1観点</span><span style="font-size:12px;color:#777">得点</span><input type="number" id="f_score1" min="0" placeholder="例：18" oninput="calcF()"><span style="font-size:12px;color:#777">配点</span><input type="number" id="f_max1" min="1" placeholder="例：35" oninput="calcF()"></div>
       <div class="obs-row"><span class="obs-label">第2観点</span><span style="font-size:12px;color:#777">得点</span><input type="number" id="f_score2" min="0" placeholder="例：40" oninput="calcF()"><span style="font-size:12px;color:#777">配点</span><input type="number" id="f_max2" min="1" placeholder="例：65" oninput="calcF()"></div>
       <hr class="divider">
+      <div style="font-size:13px;color:#555;margin-bottom:8px">欠席した試験（任意）</div>
+      <select id="exam_f" style="margin-bottom:14px"></select>
       <div style="font-size:13px;color:#555;margin-bottom:8px">欠席した試験の配点</div>
       <div class="obs-row"><span class="obs-label">第1観点</span><input type="number" id="f_absMax1" min="0" placeholder="例：26" oninput="calcF()"><span class="obs-label" style="min-width:40px">第2観点</span><input type="number" id="f_absMax2" min="0" placeholder="例：74" oninput="calcF()"></div>
       <div style="margin-top:10px">
@@ -305,7 +324,7 @@ input[type=number]{width:72px;text-align:right}
         <button class="reload-btn" onclick="loadFromGitHub(true)">🔄 最新データを取得</button>
       </div>
       <div class="sync-bar" id="syncBar"></div>
-      <input type="text" class="search-box" id="searchBox" placeholder="🔍 氏名・年・組・番で検索..." oninput="renderList()">
+      <input type="text" class="search-box" id="searchBox" placeholder="🔍 氏名・科目・試験・年・組・番で検索..." oninput="renderList()">
       <div id="studentList"></div>
     </div>
   </div>
@@ -335,7 +354,18 @@ input[type=number]{width:72px;text-align:right}
 const CFG_KEY   = 'mikomi_gh_config';
 const DATA_REPO = 'expected-score';
 const DATA_FILE = 'records.json';
-const EXAM_NAMES = ['1学期中間','1学期期末','2学期中間','2学期期末','3学期'];
+const EXAM_NAMES = ['1学期中間','1学期期末','2学期中間','2学期期末','3学期期末'];
+
+// 学年ごとの科目の一覧（選べる科目を変えたいときは、ここを書き換えます）
+const SUBJECTS = {
+  J1: ['国語'],
+  J2: ['国語'],
+  J3: ['国語'],
+  S1: ['現代の国語', '言語文化', '現代の国語(GLE)', '言語文化(GLE)', '論理言語力(GLE)'],
+  S2: ['論理国語', '文学国語', '古典探究', '総合国語', '小論文Ⅰ'],
+  S3: ['論理国語', '古典探究アド', '古典探究スタ', '国語演習', '現代文特講', '古典特講', '小論文Ⅱ']
+};
+const SUBJECT_OTHER = '__other__';
 const N = 5;
 
 let ghPat = '', ghOwner = '';
@@ -498,7 +528,74 @@ function fmtNow() { const d=new Date(); return `${d.getHours()}:${String(d.getMi
 
 // ===== 共通 =====
 function gv(id){return document.getElementById(id).value||'';}
-function getStudent(){return{year:gv('st_year'),cls:gv('st_class'),num:gv('st_num'),name:gv('st_name')};}
+function getStudent(){return{year:gv('st_year'),cls:gv('st_class'),num:gv('st_num'),name:gv('st_name'),subject:getSubject()};}
+
+// 「S1」「J2」「高1」「1」などの入力から、対応する学年コードを割り出す
+function gradeCodesFor(y){
+  const s=String(y||'').normalize('NFKC').trim().toUpperCase().replace(/\s+/g,'');
+  let m;
+  if((m=s.match(/^([JS])([1-3])年?$/))) return [m[1]+m[2]];
+  if((m=s.match(/^中([1-3])年?$/)))     return ['J'+m[1]];
+  if((m=s.match(/^高([1-3])年?$/)))     return ['S'+m[1]];
+  if((m=s.match(/^([1-3])年?$/)))       return ['J'+m[1],'S'+m[1]];   // 数字だけ：中と高の両方
+  return Object.keys(SUBJECTS);                                       // 空欄・不明：すべて
+}
+// 年の表示：S1・J2 はそのまま、数字だけなら「2年」
+function fmtYear(y){
+  const t=String(y||'').normalize('NFKC').trim();
+  if(!t) return '';
+  if(/^[JSjs][1-3]$/.test(t)) return t.toUpperCase();
+  if(/^[中高][1-3]$/.test(t)) return t;
+  return t+'年';
+}
+function fmtClassStr(s){
+  s=s||{};
+  return [fmtYear(s.year), s.cls?s.cls+'組':'', s.num?s.num+'番':''].filter(Boolean).join(' ')||'—';
+}
+
+// 科目の選択肢を、いまの「年」に合わせて作り直す
+function buildSubjectOptions(){
+  const sel=document.getElementById('st_subject_sel'); if(!sel) return;
+  const prev=sel.value;
+  const codes=gradeCodesFor(document.getElementById('st_year').value);
+  const grouped=codes.length>1;
+  let html='<option value="">（選択してください）</option>';
+  codes.forEach(c=>{
+    const opts=(SUBJECTS[c]||[]).map(n=>`<option value="${pdfEsc(n)}">${pdfEsc(n)}</option>`).join('');
+    html += grouped ? `<optgroup label="${c}">${opts}</optgroup>` : opts;
+  });
+  html+=`<option value="${SUBJECT_OTHER}">その他（自由に入力）</option>`;
+  sel.innerHTML=html;
+  if(prev===SUBJECT_OTHER) sel.value=SUBJECT_OTHER;
+  else if(prev && [...sel.options].some(o=>o.value===prev)) sel.value=prev;
+  else sel.value='';
+  onSubjectChange(false);
+}
+function onSubjectChange(focus=true){
+  const sel=document.getElementById('st_subject_sel'), free=document.getElementById('st_subject_free');
+  const other=sel.value===SUBJECT_OTHER;
+  free.style.display=other?'':'none';
+  if(other&&focus) free.focus();
+}
+function getSubject(){
+  const sel=document.getElementById('st_subject_sel'); if(!sel) return '';
+  return sel.value===SUBJECT_OTHER ? document.getElementById('st_subject_free').value.trim() : sel.value;
+}
+function setSubject(name){
+  const sel=document.getElementById('st_subject_sel'), free=document.getElementById('st_subject_free');
+  if(!name){ sel.value=''; free.value=''; }
+  else if([...sel.options].some(o=>o.value===name)) { sel.value=name; free.value=''; }
+  else { sel.value=SUBJECT_OTHER; free.value=name; }        // 一覧にない科目は「その他」で復元
+  onSubjectChange(false);
+}
+function fillExamSelects(){
+  ['exam_s','exam_f'].forEach(id=>{
+    const el=document.getElementById(id); if(!el) return;
+    el.innerHTML='<option value="">（選択してください）</option>'+EXAM_NAMES.map(n=>`<option value="${n}">${n}</option>`).join('');
+  });
+}
+function getExam(mode){ return mode==='standard'?gv('exam_s'):mode==='firstAbsent'?gv('exam_f'):''; }
+function recExamText(rec){ return rec.mode==='consecutive' ? (rec.result||[]).map(r=>r.examName).join('・') : (rec.exam||''); }
 function getNum(id){const v=parseFloat(document.getElementById(id).value);return isNaN(v)?null:v;}
 function floorPct(s,m){if(s===null||m===null||m===0)return null;return Math.floor((s/m)*100);}
 function fmtDate(ts){const d=new Date(ts);return `${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}`;}
@@ -647,7 +744,7 @@ async function saveRecord(mode, asNew=false){
   let data=null;
   if(mode==='standard'){
     if(!sResult){statusEl.textContent='先に計算を完了してください';return;}
-    data={mode,student,result:sResult};
+    data={mode,student,exam:getExam('standard'),result:sResult};
   } else if(mode==='consecutive'){
     if(!cResults){statusEl.textContent='先に計算を完了してください';return;}
     const absent=cResults.filter(r=>r.type==='absent'&&!r.pending&&r.r1!==undefined);
@@ -656,7 +753,7 @@ async function saveRecord(mode, asNew=false){
     data={mode,student,result:absent.map(r=>({...r,examName:EXAM_NAMES[r.idx]})),input:JSON.parse(JSON.stringify(cState))};
   } else {
     if(!fResult){statusEl.textContent='先に計算を完了してください';return;}
-    data={mode,student,result:fResult};
+    data={mode,student,exam:getExam('firstAbsent'),result:fResult};
   }
   const overwrite = !asNew && editingId && editingMode===mode;
   const prev = records.slice();
@@ -718,17 +815,20 @@ function reconstructConsecutiveInput(rec){
 function loadRecordIntoForm(rec){
   const s=rec.student||{};
   setVal('st_year',s.year); setVal('st_class',s.cls); setVal('st_num',s.num); setVal('st_name',s.name);
+  buildSubjectOptions(); setSubject(s.subject);
   let warn='';
   const r=rec.result;
   if(rec.mode==='standard'){
     document.getElementById('absType').value = Number(r.k)===0.85 ? 'special' : 'normal';
     setVal('s_score1',r.s1); setVal('s_max1',r.m1); setVal('s_score2',r.s2); setVal('s_max2',r.m2);
     setVal('s_absMax1',r.am1); setVal('s_absMax2',r.am2);
+    setVal('exam_s',rec.exam);
     updateAbsType();
   } else if(rec.mode==='firstAbsent'){
     document.getElementById('f_absType').value = Number(r.k)===0.85 ? 'special' : 'normal';
     setVal('f_score1',r.s1); setVal('f_max1',r.m1); setVal('f_score2',r.s2); setVal('f_max2',r.m2);
     setVal('f_absMax1',r.am1); setVal('f_absMax2',r.am2);
+    setVal('exam_f',rec.exam);
     calcF();
   } else {
     const st = (rec.input && rec.input.status) ? rec.input : reconstructConsecutiveInput(rec);
@@ -764,8 +864,8 @@ function renderList(){
   const q=(document.getElementById('searchBox').value||'').trim().toLowerCase();
   const filtered=records.filter(r=>{
     if(!q)return true;
-    const s=r.student;
-    return [s.name,s.year,s.cls,s.num].some(v=>String(v||'').toLowerCase().includes(q));
+    const s=r.student||{};
+    return [s.name,s.year,s.cls,s.num,s.subject,recExamText(r)].some(v=>String(v||'').toLowerCase().includes(q));
   });
   document.getElementById('listCount').textContent=`全 ${records.length} 件${q?`（${filtered.length} 件表示中）`:''}`;
   const container=document.getElementById('studentList');
@@ -778,9 +878,11 @@ function renderList(){
   container.innerHTML='';
   const modeLabels={standard:'標準',consecutive:'連続欠席',firstAbsent:'初回欠席'};
   filtered.forEach(rec=>{
-    const s=rec.student;
-    const nameStr=s.name||'（氏名未入力）';
-    const metaStr=[s.year?s.year+'年':'',s.cls?s.cls+'組':'',s.num?s.num+'番':''].filter(Boolean).join(' ')||'—';
+    const s=rec.student||{};
+    const nameStr=pdfEsc(s.name||'（氏名未入力）');
+    const metaStr=pdfEsc(fmtClassStr(s));
+    const examText=recExamText(rec);
+    const chips=(s.subject?`<span class="chip chip-subject">${pdfEsc(s.subject)}</span>`:'')+(examText?`<span class="chip chip-exam">${pdfEsc(examText)}</span>`:'');
     let scoresText='';
     if(rec.mode==='standard'||rec.mode==='firstAbsent'){
       const r=rec.result;scoresText=`第1観点：${r.r1}点　第2観点：${r.r2}点`;
@@ -798,6 +900,7 @@ function renderList(){
         </div>
       </div>
       <div style="font-size:12px;color:#888;margin-bottom:4px">${metaStr}</div>
+      ${chips?`<div style="margin-bottom:5px">${chips}</div>`:''}
       <div style="font-size:12px;color:#555">${scoresText}</div>`;
     card.addEventListener('click',()=>openModal(rec));
     container.appendChild(card);
@@ -816,11 +919,13 @@ async function deleteRecord(id,e){
 function openModal(rec){
   currentModalId=rec.id;
   const s=rec.student;
-  const metaStr=[s.year?s.year+'年':'',s.cls?s.cls+'組':'',s.num?s.num+'番':''].filter(Boolean).join(' ')||'—';
+  const metaStr=fmtClassStr(s);
   const modeLabel={standard:'標準ケース',consecutive:'連続欠席',firstAbsent:'年度初回欠席（遡及算出）'}[rec.mode]||rec.mode;
   document.getElementById('modalTitle').textContent=s.name||'（氏名未入力）';
   document.getElementById('modalSub').textContent=`${metaStr}　　保存日：${fmtDate(rec.savedAt)}`;
   let html=`<div class="modal-row"><span class="modal-row-label">算出方法</span><span class="modal-row-val">${modeLabel}</span></div>`;
+  if(s.subject) html+=`<div class="modal-row"><span class="modal-row-label">科目</span><span class="modal-row-val">${pdfEsc(s.subject)}</span></div>`;
+  if(rec.mode!=='consecutive') html+=`<div class="modal-row"><span class="modal-row-label">欠席した試験</span><span class="modal-row-val">${pdfEsc(rec.exam||'—')}</span></div>`;
   if(rec.mode==='standard'||rec.mode==='firstAbsent'){
     const r=rec.result,lbl=rec.mode==='firstAbsent'?'次試験':'受験済み';
     html+=`<div class="modal-section">第1観点</div>`;
@@ -894,7 +999,7 @@ function xlAbsLabel(k) {
 async function buildExcelBlob(mode, student, sRes, cRes, fRes, dateObj) {
   const d = dateObj || new Date();
   const dateStr = `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
-  const classStr = [student.year ? student.year + '年' : '', student.cls ? student.cls + '組' : '', student.num ? student.num + '番' : ''].filter(Boolean).join(' ') || '—';
+  const classStr = fmtClassStr(student);
   const modeName = mode === 'standard' ? '標準ケース' : mode === 'consecutive' ? '連続欠席' : '年度初回欠席（遡及算出）';
 
   // 欠席の種類（係数から判定）
@@ -925,6 +1030,9 @@ async function buildExcelBlob(mode, student, sRes, cRes, fRes, dateObj) {
   xlSet(ws, 'F3', '氏名');       xlSet(ws, 'G3', student.name || '—', { shrink: true });
   // 4行目：種別（欠席の種類。10ポイント・色付き）
   xlSet(ws, 'A4', '種別');       xlSet(ws, 'B4', typeText, { fill: typeFill, size: 10, shrink: true });
+  // 科目・欠席した試験（3行目の「年組番／氏名」と同じ並び）
+  xlSet(ws, 'D4', '科目');       xlSet(ws, 'E4', student.subject || '—', { shrink: true });
+  if (mode !== 'consecutive') { xlSet(ws, 'F4', '試験'); xlSet(ws, 'G4', student.exam || '—', { shrink: true }); }
   ws.getRow(3).height = 17.55; ws.getRow(4).height = 17.55;
 
   // 6行目：計算詳細
@@ -991,18 +1099,23 @@ function xlSaveBlob(blob, fname) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function xlSafe(s){ return String(s||'').replace(/[\\/:*?"<>|]/g,'_').trim(); }
+function xlFileName(student, ext, d){
+  const parts=['見込点算出', xlSafe(student.name)||'未入力', xlSafe(student.subject), xlSafe(student.exam)].filter(Boolean);
+  return parts.join('_')+'_'+xlDateStamp(d)+'.'+ext;
+}
 function xlDateStamp(d){return `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`;}
 
 async function downloadExcel(mode){
   const statusId=mode==='standard'?'dl_s_status':mode==='consecutive'?'dl_c_status':'dl_f_status';
-  const statusEl=document.getElementById(statusId);const student=getStudent();
+  const statusEl=document.getElementById(statusId);const student={...getStudent(),exam:getExam(mode)};
   try{
     let blob;const now=new Date();
     if(typeof ExcelJS==='undefined') throw new Error('Excel用ライブラリを読み込めませんでした（インターネット接続を確認してください）');
     if(mode==='standard'){if(!sResult){statusEl.textContent='先に計算を完了してください';return;}blob=await buildExcelBlob(mode,student,sResult,null,null,now);}
     else if(mode==='consecutive'){if(!cResults){statusEl.textContent='先に計算を完了してください';return;}const absent=cResults.filter(r=>r.type==='absent'&&!r.pending&&r.r1!==undefined);if(absent.length===0){statusEl.textContent='欠席回の結果がありません';return;}blob=await buildExcelBlob(mode,student,null,absent.map(r=>({...r,examName:EXAM_NAMES[r.idx]})),null,now);}
     else{if(!fResult){statusEl.textContent='先に計算を完了してください';return;}blob=await buildExcelBlob(mode,student,null,null,fResult,now);}
-    const fname=`見込点算出_${student.name||'未入力'}_${xlDateStamp(now)}.xlsx`;
+    const fname=xlFileName(student,'xlsx',now);
     xlSaveBlob(blob,fname);
     statusEl.className='dl-status dl-ok';statusEl.textContent='✓ ダウンロードしました：'+fname;
     setTimeout(()=>{statusEl.textContent='';statusEl.className='dl-status';},5000);
@@ -1011,11 +1124,11 @@ async function downloadExcel(mode){
 async function downloadExcelFromRecord(rec){
   try{
     if(typeof ExcelJS==='undefined') throw new Error('Excel用ライブラリを読み込めませんでした（インターネット接続を確認してください）');
-    const s=rec.student,d=new Date(rec.savedAt);let blob;
+    const s={...rec.student,exam:rec.exam||''},d=new Date(rec.savedAt);let blob;
     if(rec.mode==='standard')blob=await buildExcelBlob(rec.mode,s,rec.result,null,null,d);
     else if(rec.mode==='consecutive')blob=await buildExcelBlob(rec.mode,s,null,rec.result,null,d);
     else blob=await buildExcelBlob(rec.mode,s,null,null,rec.result,d);
-    xlSaveBlob(blob,`見込点算出_${s.name||'未入力'}_${xlDateStamp(d)}.xlsx`);
+    xlSaveBlob(blob,xlFileName(s,'xlsx',d));
   }catch(e){alert('Excel出力エラー: '+e.message);}
 }
 
@@ -1028,7 +1141,7 @@ function pdfEsc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').
 
 function pdfModel(mode, student, sRes, cRes, fRes, dateObj){
   const d = dateObj || new Date();
-  const classStr = [student.year ? student.year + '年' : '', student.cls ? student.cls + '組' : '', student.num ? student.num + '番' : ''].filter(Boolean).join(' ') || '—';
+  const classStr = fmtClassStr(student);
   let typeText = '連続欠席';
   if (mode === 'standard') typeText = `標準ケース／${Number(sRes.k) === 0.85 ? 'やむを得ない事情' : '通常欠席'}`;
   else if (mode === 'firstAbsent') typeText = `年度初回欠席／${Number(fRes.k) === 0.85 ? 'やむを得ない事情' : '通常欠席'}`;
@@ -1042,7 +1155,7 @@ function pdfModel(mode, student, sRes, cRes, fRes, dateObj){
   if (mode === 'standard')       blocks = [{title:null, obs:[obs('第1観点',sRes.s1,sRes.m1,sRes.p1,sRes.am1,sRes.k,sRes.r1), obs('第2観点',sRes.s2,sRes.m2,sRes.p2,sRes.am2,sRes.k,sRes.r2)]}];
   else if (mode === 'firstAbsent') blocks = [{title:null, obs:[obs('第1観点',fRes.s1,fRes.m1,fRes.p1,fRes.am1,fRes.k,fRes.r1), obs('第2観点',fRes.s2,fRes.m2,fRes.p2,fRes.am2,fRes.k,fRes.r2)]}];
   else blocks = cRes.map(r => ({title:`● ${r.examName}（欠席）　${xlAbsLabel(r.k)}`, obs:[obs('第1観点',r.cs1,r.cm1,r.p1,r.am1,r.k,r.r1), obs('第2観点',r.cs2,r.cm2,r.p2,r.am2,r.k,r.r2)]}));
-  return { dateStr:`${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日`, classStr, name:student.name||'—', typeText, typeFill:PDF_FILL[mode], blocks };
+  return { dateStr:`${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日`, classStr, name:student.name||'—', subject:student.subject||'—', exam:student.exam||'—', showExam:mode!=='consecutive', typeText, typeFill:PDF_FILL[mode], blocks };
 }
 
 function pdfSheetHtml(m){
@@ -1062,7 +1175,8 @@ function pdfSheetHtml(m){
   rows += `<tr style="height:27px">${cell('見込点算出記録',{nb:1,colspan:8})}</tr>`;
   rows += blank();
   rows += `<tr style="height:22px">${cell('算出日')}${cell(m.dateStr,{shrink:1})}<td></td>${cell('年　組　番')}${cell(m.classStr,{shrink:1})}${cell('氏名')}${cell(m.name,{shrink:1})}<td></td></tr>`;
-  rows += `<tr style="height:22px">${cell('種別')}${cell(m.typeText,{fill:m.typeFill,shrink:1,size:12.5})}<td colspan="6"></td></tr>`;
+  const examCells = m.showExam ? `${cell('試験')}${cell(m.exam,{shrink:1})}<td></td>` : '<td colspan="3"></td>';
+  rows += `<tr style="height:22px">${cell('種別')}${cell(m.typeText,{fill:m.typeFill,shrink:1,size:12.5})}<td></td>${cell('科目')}${cell(m.subject,{shrink:1})}${examCells}</tr>`;
   rows += blank();
   rows += `<tr style="height:18px">${cell('■ 計算詳細',{nb:1,colspan:8})}</tr>`;
   rows += blank();
@@ -1129,14 +1243,14 @@ function pdfCollect(mode){
 async function downloadPdf(mode){
   const statusId = mode==='standard'?'dl_s_status':mode==='consecutive'?'dl_c_status':'dl_f_status';
   const statusEl = document.getElementById(statusId);
-  const student = getStudent();
+  const student = { ...getStudent(), exam: getExam(mode) };
   const c = pdfCollect(mode);
   if (c.err) { statusEl.className = 'dl-status'; statusEl.textContent = c.err; return; }
   statusEl.className = 'dl-status sync-ing'; statusEl.textContent = '⏳ PDFを作成中...';
   try {
     const now = new Date();
     const blob = await buildPdfBlob(mode, student, c.sRes, c.cRes, c.fRes, now);
-    const fname = `見込点算出_${student.name||'未入力'}_${xlDateStamp(now)}.pdf`;
+    const fname = xlFileName(student, 'pdf', now);
     xlSaveBlob(blob, fname);
     statusEl.className = 'dl-status dl-ok'; statusEl.textContent = '✓ ダウンロードしました：' + fname;
     setTimeout(()=>{ statusEl.textContent=''; statusEl.className='dl-status'; }, 5000);
@@ -1145,12 +1259,12 @@ async function downloadPdf(mode){
 
 async function downloadPdfFromRecord(rec){
   try {
-    const s = rec.student, d = new Date(rec.savedAt);
+    const s = { ...rec.student, exam: rec.exam || '' }, d = new Date(rec.savedAt);
     const blob = await buildPdfBlob(rec.mode, s,
       rec.mode==='standard' ? rec.result : null,
       rec.mode==='consecutive' ? rec.result : null,
       rec.mode==='firstAbsent' ? rec.result : null, d);
-    xlSaveBlob(blob, `見込点算出_${s.name||'未入力'}_${xlDateStamp(d)}.pdf`);
+    xlSaveBlob(blob, xlFileName(s, 'pdf', d));
   } catch(e) { alert('PDF出力エラー: ' + e.message); }
 }
 function downloadPdfFromModal(){
@@ -1160,6 +1274,7 @@ function downloadPdfFromModal(){
 
 // ===== 初期化 =====
 loadConfig();
+fillExamSelects(); buildSubjectOptions();
 buildRows(); calcC();
 if(ghPat && ghOwner) loadFromGitHub(false);
 </script>
