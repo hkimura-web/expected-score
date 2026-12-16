@@ -95,6 +95,10 @@ input[type=number]{width:72px;text-align:right}
 .edit-banner button{padding:6px 12px;font-size:12px;background:#fff;border:1px solid #c9a227;color:#6b5000;border-radius:6px;cursor:pointer;font-family:inherit}
 .search-box{width:100%;padding:8px 12px;font-size:13px;border:1px solid #ccc;border-radius:8px;margin-bottom:12px;font-family:inherit}
 .search-box:focus{outline:2px solid #185FA5;border-color:#185FA5}
+.list-tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.list-tools .search-box{flex:1;min-width:220px;width:auto;margin-bottom:0}
+.sort-label{font-size:12px;color:#555;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.info-flex{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start}
 .sync-bar{font-size:12px;margin-bottom:10px;min-height:18px;white-space:pre-wrap;line-height:1.7}
 .sync-ok{color:#155724;font-weight:700}
 .sync-err{color:#c0392b}
@@ -182,12 +186,20 @@ input[type=number]{width:72px;text-align:right}
       <div class="student-field"><span class="student-label">氏名</span><input type="text" id="st_name" placeholder="例：山田 太郎" style="width:100%"></div>
     </div>
     <div class="subject-row">
-      <span class="student-label">科目</span>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
-        <select id="st_subject_sel" onchange="onSubjectChange()" style="min-width:260px"></select>
-        <input type="text" id="st_subject_free" placeholder="科目名を入力" style="display:none;flex:1;min-width:200px">
+      <div class="info-flex">
+        <div>
+          <span class="student-label">科目</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
+            <select id="st_subject_sel" onchange="onSubjectChange()" style="min-width:260px"></select>
+            <input type="text" id="st_subject_free" placeholder="科目名を入力" style="display:none;min-width:200px">
+          </div>
+        </div>
+        <div id="examField">
+          <span class="student-label">欠席した試験</span>
+          <div style="margin-top:4px"><select id="exam_sel" style="min-width:170px"></select></div>
+        </div>
       </div>
-      <div class="subject-note">「年」に S1・J2 のように入れると、その学年の科目だけが選べます。一覧にない科目は「その他」を選んで、自由に入力できます。</div>
+      <div class="subject-note">「年」に S1・J2 のように入れると、その学年の科目だけが選べます。一覧にない科目は「その他」を選んで、自由に入力できます。「欠席した試験」は、標準ケースと年度初回欠席で選びます（連続欠席は、表の中で各回が決まっています）。</div>
     </div>
   </div>
 
@@ -209,10 +221,6 @@ input[type=number]{width:72px;text-align:right}
         <option value="official">公欠・出停・忌引（分母から除外）</option>
       </select>
       <div id="officialNote" class="rule-box" style="display:none;margin-top:10px">公欠・出停・忌引の場合、該当試験は存在しなかったものとして計算します（分母から引く）。このツールでは見込点の算出は不要です。</div>
-      <div style="margin-top:14px">
-        <div style="font-size:12px;color:#555;margin-bottom:4px">欠席した試験（任意）</div>
-        <select id="exam_s"></select>
-      </div>
     </div>
     <div id="calcSection">
       <div class="section">
@@ -283,8 +291,6 @@ input[type=number]{width:72px;text-align:right}
       <div class="obs-row"><span class="obs-label">第1観点</span><span style="font-size:12px;color:#777">得点</span><input type="number" id="f_score1" min="0" placeholder="例：18" oninput="calcF()"><span style="font-size:12px;color:#777">配点</span><input type="number" id="f_max1" min="1" placeholder="例：35" oninput="calcF()"></div>
       <div class="obs-row"><span class="obs-label">第2観点</span><span style="font-size:12px;color:#777">得点</span><input type="number" id="f_score2" min="0" placeholder="例：40" oninput="calcF()"><span style="font-size:12px;color:#777">配点</span><input type="number" id="f_max2" min="1" placeholder="例：65" oninput="calcF()"></div>
       <hr class="divider">
-      <div style="font-size:13px;color:#555;margin-bottom:8px">欠席した試験（任意）</div>
-      <select id="exam_f" style="margin-bottom:14px"></select>
       <div style="font-size:13px;color:#555;margin-bottom:8px">欠席した試験の配点</div>
       <div class="obs-row"><span class="obs-label">第1観点</span><input type="number" id="f_absMax1" min="0" placeholder="例：26" oninput="calcF()"><span class="obs-label" style="min-width:40px">第2観点</span><input type="number" id="f_absMax2" min="0" placeholder="例：74" oninput="calcF()"></div>
       <div style="margin-top:10px">
@@ -324,7 +330,15 @@ input[type=number]{width:72px;text-align:right}
         <button class="reload-btn" onclick="loadFromGitHub(true)">🔄 最新データを取得</button>
       </div>
       <div class="sync-bar" id="syncBar"></div>
-      <input type="text" class="search-box" id="searchBox" placeholder="🔍 氏名・科目・試験・年・組・番で検索..." oninput="renderList()">
+      <div class="list-tools">
+        <input type="text" class="search-box" id="searchBox" placeholder="🔍 氏名・科目・試験・年・組・番で検索..." oninput="renderList()">
+        <label class="sort-label">並び順
+          <select id="sortSel" onchange="onSortChange()">
+            <option value="new">新しい順（入力した順）</option>
+            <option value="class">学年・クラス・番号順</option>
+          </select>
+        </label>
+      </div>
       <div id="studentList"></div>
     </div>
   </div>
@@ -589,12 +603,12 @@ function setSubject(name){
   onSubjectChange(false);
 }
 function fillExamSelects(){
-  ['exam_s','exam_f'].forEach(id=>{
+  ['exam_sel'].forEach(id=>{
     const el=document.getElementById(id); if(!el) return;
     el.innerHTML='<option value="">（選択してください）</option>'+EXAM_NAMES.map(n=>`<option value="${n}">${n}</option>`).join('');
   });
 }
-function getExam(mode){ return mode==='standard'?gv('exam_s'):mode==='firstAbsent'?gv('exam_f'):''; }
+function getExam(mode){ return (mode==='standard'||mode==='firstAbsent') ? gv('exam_sel') : ''; }
 function recExamText(rec){ return rec.mode==='consecutive' ? (rec.result||[]).map(r=>r.examName).join('・') : (rec.exam||''); }
 function getNum(id){const v=parseFloat(document.getElementById(id).value);return isNaN(v)?null:v;}
 function floorPct(s,m){if(s===null||m===null||m===0)return null;return Math.floor((s/m)*100);}
@@ -611,6 +625,7 @@ function setTab(t){
   ['standard','consecutive','firstAbsent','students'].forEach(id=>{document.getElementById('tab-'+id).style.display='none';});
   document.getElementById('tab-'+t).style.display='block';
   document.querySelectorAll('.tab').forEach((el,i)=>{el.classList.toggle('active',['standard','consecutive','firstAbsent','students'][i]===t);});
+  const ef=document.getElementById('examField'); if(ef) ef.style.display=(t==='consecutive')?'none':'';
   if(t==='students') renderList();
 }
 
@@ -822,13 +837,13 @@ function loadRecordIntoForm(rec){
     document.getElementById('absType').value = Number(r.k)===0.85 ? 'special' : 'normal';
     setVal('s_score1',r.s1); setVal('s_max1',r.m1); setVal('s_score2',r.s2); setVal('s_max2',r.m2);
     setVal('s_absMax1',r.am1); setVal('s_absMax2',r.am2);
-    setVal('exam_s',rec.exam);
+    setVal('exam_sel',rec.exam);
     updateAbsType();
   } else if(rec.mode==='firstAbsent'){
     document.getElementById('f_absType').value = Number(r.k)===0.85 ? 'special' : 'normal';
     setVal('f_score1',r.s1); setVal('f_max1',r.m1); setVal('f_score2',r.s2); setVal('f_max2',r.m2);
     setVal('f_absMax1',r.am1); setVal('f_absMax2',r.am2);
-    setVal('exam_f',rec.exam);
+    setVal('exam_sel',rec.exam);
     calcF();
   } else {
     const st = (rec.input && rec.input.status) ? rec.input : reconstructConsecutiveInput(rec);
@@ -860,9 +875,50 @@ function editFromModal(){
 }
 
 // ===== 生徒一覧 =====
+// ---- 生徒一覧の並び順 ----
+const SORT_KEY='mikomi_list_sort';
+// 学年の順番：J1<J2<J3<S1<S2<S3（数字だけの「1」「2」は、そのままの数）
+function gradeRank(y){
+  const s=String(y||'').normalize('NFKC').trim().toUpperCase().replace(/\s+/g,'');
+  let m;
+  if((m=s.match(/^([JS])([1-3])年?$/))) return (m[1]==='J'?0:3)+Number(m[2]);
+  if((m=s.match(/^中([1-3])年?$/)))     return Number(m[1]);
+  if((m=s.match(/^高([1-3])年?$/)))     return 3+Number(m[1]);
+  if((m=s.match(/^([1-9])年?$/)))       return Number(m[1]);
+  return 99;                                                   // 空欄・不明は最後
+}
+function numRank(v){ const n=parseInt(String(v||'').normalize('NFKC').replace(/[^0-9]/g,''),10); return isNaN(n)?1e9:n; }
+function cmpClass(a,b){
+  a=String(a||'').normalize('NFKC').trim().toUpperCase(); b=String(b||'').normalize('NFKC').trim().toUpperCase();
+  if(!a&&!b) return 0; if(!a) return 1; if(!b) return -1;       // 空欄は最後
+  return a.localeCompare(b,'ja',{numeric:true});
+}
+function examRank(rec){
+  const n=rec.mode==='consecutive' ? ((rec.result||[])[0]||{}).examName : rec.exam;
+  const i=EXAM_NAMES.indexOf(n); return i<0?99:i;
+}
+function sortRecords(list,how){
+  if(how!=='class') return list.slice().sort((a,b)=>(b.savedAt||0)-(a.savedAt||0));   // 新しい順
+  return list.slice().sort((x,y)=>{
+    const sx=x.student||{}, sy=y.student||{};
+    return gradeRank(sx.year)-gradeRank(sy.year)
+        || cmpClass(sx.cls,sy.cls)
+        || numRank(sx.num)-numRank(sy.num)
+        || String(sx.name||'').localeCompare(String(sy.name||''),'ja')
+        || String(sx.subject||'').localeCompare(String(sy.subject||''),'ja')
+        || examRank(x)-examRank(y)
+        || (y.savedAt||0)-(x.savedAt||0);
+  });
+}
+function onSortChange(){
+  try{ localStorage.setItem(SORT_KEY, document.getElementById('sortSel').value); }catch(e){}
+  renderList();
+}
+
 function renderList(){
   const q=(document.getElementById('searchBox').value||'').trim().toLowerCase();
-  const filtered=records.filter(r=>{
+  const sortHow=(document.getElementById('sortSel')||{}).value||'new';
+  const filtered=sortRecords(records,sortHow).filter(r=>{
     if(!q)return true;
     const s=r.student||{};
     return [s.name,s.year,s.cls,s.num,s.subject,recExamText(r)].some(v=>String(v||'').toLowerCase().includes(q));
@@ -1275,6 +1331,7 @@ function downloadPdfFromModal(){
 // ===== 初期化 =====
 loadConfig();
 fillExamSelects(); buildSubjectOptions();
+try{ const sv=localStorage.getItem(SORT_KEY); if(sv==='class'||sv==='new') document.getElementById('sortSel').value=sv; }catch(e){}
 buildRows(); calcC();
 if(ghPat && ghOwner) loadFromGitHub(false);
 </script>
