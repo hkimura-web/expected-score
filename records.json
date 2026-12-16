@@ -1,14 +1,16 @@
 [
   {
     "id": "1797322800888_94u02jnc12f",
-    "savedAt": 1797322800888,
+    "savedAt": 1797380419925,
     "mode": "standard",
     "student": {
       "year": "1",
       "cls": "6",
       "num": "40",
-      "name": "山本 さくら ソフィー"
+      "name": "山本 さくら ソフィー",
+      "subject": "言語文化(GLE)"
     },
+    "exam": "",
     "result": {
       "r1": 11,
       "r2": 30,
